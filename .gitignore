@@ -1,0 +1,37 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments and Virtualenvs
+.env
+.env.local
+.env.production
+.env.development
+.env.bak
+venv/
+.venv/
+env/
+ENV/
+venv.bak/
+env.bak/
+
+# Logs
+logs/
+*.log
+
+# Databases
+*.db
+*.sqlite
+*.sqlite-journal
+*.sqlite3
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.idea/
+.vscode/
+*.swp
+*.swo

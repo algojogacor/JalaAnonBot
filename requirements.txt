@@ -1,0 +1,20 @@
+# JalaBot Dependencies
+# Pinned to latest stable versions as of 2026-05-21
+
+# Telegram bot framework (async, aiogram 3.x)
+aiogram==3.28.2
+
+# Redis client for session/queue management
+redis==7.4.0
+
+# Turso / libSQL database client
+libsql-experimental==0.0.55
+
+# Google Vertex AI SDK (instead of direct Gemini API)
+google-cloud-aiplatform==1.72.0
+
+# Async HTTP client
+aiohttp==3.13.5
+
+# Environment variable management
+python-dotenv==1.2.2
