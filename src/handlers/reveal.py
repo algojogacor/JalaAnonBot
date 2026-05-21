@@ -18,27 +18,35 @@ class RevealAction(CallbackData, prefix="reveal"):
 
 async def _reveal_timeout_task(bot: Bot, requester_id: int, partner_id: int, message_id: int) -> None:
     """Wait 60 seconds and expire the reveal request if unanswered."""
-    await asyncio.sleep(60)
-    redis = get_redis_client()
-    key = f"reveal:pending:{requester_id}:{partner_id}"
-    
-    # Check if the key still exists (meaning it hasn't been answered/deleted)
-    if await redis.exists(key):
-        await redis.delete(key)
-        try:
+    try:
+        await asyncio.sleep(60)
+        redis = get_redis_client()
+        key = f"reveal:pending:{requester_id}:{partner_id}"
+        
+        # Check if the key still exists (meaning it hasn't been answered/deleted/expired in Redis)
+        if await redis.exists(key):
+            await redis.delete(key)
+            
             # Notify requester
-            await bot.send_message(
-                chat_id=requester_id, 
-                text="⏳ Your reveal request expired because your partner didn't respond in time."
-            )
+            try:
+                await bot.send_message(
+                    chat_id=requester_id, 
+                    text="⏳ Your reveal request expired because your partner didn't respond in time."
+                )
+            except Exception as e:
+                logger.error(f"Failed to notify requester {requester_id} of reveal timeout: {e}")
+                
             # Edit the partner's inline keyboard to show it expired
-            await bot.edit_message_text(
-                chat_id=partner_id,
-                message_id=message_id,
-                text="⏳ Reveal request expired."
-            )
-        except Exception as e:
-            logger.error(f"Failed to handle reveal timeout for {requester_id}-{partner_id}: {e}")
+            try:
+                await bot.edit_message_text(
+                    chat_id=partner_id,
+                    message_id=message_id,
+                    text="⏳ Reveal request expired."
+                )
+            except Exception as e:
+                logger.error(f"Failed to edit partner {partner_id} message {message_id} on reveal timeout: {e}")
+    except Exception as e:
+        logger.error(f"Error in reveal timeout task for {requester_id}-{partner_id}: {e}")
 
 @router.message(Command("reveal"))
 async def reveal_command(message: Message, bot: Bot) -> None:

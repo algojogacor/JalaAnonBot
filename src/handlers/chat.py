@@ -117,6 +117,17 @@ async def chat_handler(message: Message) -> None:
         await message.answer("You are not connected to anyone. Type /next to find a partner.")
         return
         
+    # Rate Limiting (max 3 messages per 5 seconds per user)
+    rl_key = f"rl:chat:{telegram_id}"
+    count = await redis.incr(rl_key)
+    if count == 1:
+        await redis.expire(rl_key, 5)
+        
+    if count > 3:
+        if count == 4:
+            await message.answer("⚠️ You are sending messages too fast.")
+        return
+        
     partner_id = int(partner_id_raw)
     current_time = str(int(time.time()))
     

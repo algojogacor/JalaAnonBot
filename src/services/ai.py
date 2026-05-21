@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+import aiohttp
 from vertexai.generative_models import GenerativeModel
 import vertexai
 from typing import Dict, Any, Optional
@@ -16,6 +17,43 @@ def _init_vertex():
         location = os.getenv("GOOGLE_CLOUD_LOCATION", "us-east5")
         vertexai.init(project=project_id, location=location)
         _is_initialized = True
+
+async def _call_deepseek_fallback(prompt: str) -> Optional[str]:
+    """
+    Fallback HTTP request using aiohttp to DeepSeek API.
+    """
+    api_key = os.getenv("DEEPSEEK_API_KEY")
+    if not api_key:
+        logger.error("DeepSeek fallback triggered, but DEEPSEEK_API_KEY environment variable is not set.")
+        return None
+        
+    url = "https://api.deepseek.com/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}"
+    }
+    payload = {
+        "model": "deepseek-v4-flash",
+        "messages": [
+            {"role": "user", "content": prompt}
+        ],
+        "temperature": 0.2
+    }
+    
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload, headers=headers, timeout=10) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    choices = result.get("choices", [])
+                    if choices:
+                        return choices[0].get("message", {}).get("content", "").strip()
+                else:
+                    err_body = await response.text()
+                    logger.error(f"DeepSeek API returned error status {response.status}: {err_body}")
+    except Exception as e:
+        logger.error(f"Exception during DeepSeek fallback API call: {e}")
+    return None
 
 async def extract_profile_data(age: str, gender: str, hobbies: str, bio: str) -> Optional[Dict[str, Any]]:
     """
@@ -44,11 +82,19 @@ async def extract_profile_data(age: str, gender: str, hobbies: str, bio: str) ->
     Return ONLY the raw JSON object, without any markdown formatting, backticks, or extra text.
     """
     
+    text_response = None
     try:
         model = GenerativeModel("gemini-2.5-flash")
         response = await model.generate_content_async(prompt)
         text_response = response.text.strip()
+    except Exception as e:
+        logger.error(f"Error calling Gemini API for profile extraction: {e}. Falling back to DeepSeek...")
+        text_response = await _call_deepseek_fallback(prompt)
         
+    if not text_response:
+        return None
+        
+    try:
         # Clean up possible markdown code blocks if the model ignored instructions
         if text_response.startswith("```json"):
             text_response = text_response[7:]
@@ -58,9 +104,8 @@ async def extract_profile_data(age: str, gender: str, hobbies: str, bio: str) ->
             text_response = text_response[:-3]
             
         return json.loads(text_response.strip())
-        
     except Exception as e:
-        logger.error(f"Error calling Gemini API for profile extraction: {e}")
+        logger.error(f"Failed to parse profile JSON response: {e}. Text response: {text_response}")
         return None
 
 async def generate_wingman_prompt(chat_log: str) -> str:
@@ -92,7 +137,13 @@ async def generate_wingman_prompt(chat_log: str) -> str:
         response = await model.generate_content_async(prompt)
         return response.text.strip()
     except Exception as e:
-        logger.error(f"Error calling Vertex AI for Wingman generation: {e}")
+        logger.error(f"Error calling Vertex AI for Wingman generation: {e}. Falling back to DeepSeek...")
+        try:
+            fallback_res = await _call_deepseek_fallback(prompt)
+            if fallback_res:
+                return fallback_res
+        except Exception as fe:
+            logger.error(f"DeepSeek fallback failed for Wingman generation: {fe}")
         return "Hey you two, the silence is deafening. Time to say something!"
 
 async def analyze_chat_log(chat_log: str) -> str:
@@ -117,20 +168,27 @@ async def analyze_chat_log(chat_log: str) -> str:
     Do NOT use markdown wrappers like ```html. Just return the raw HTML content.
     """
     
+    text_response = None
     try:
         model = GenerativeModel("gemini-2.5-flash")
         response = await model.generate_content_async(prompt)
         text_response = response.text.strip()
-        
-        # Clean up possible markdown code blocks
-        if text_response.startswith("```html"):
-            text_response = text_response[7:]
-        if text_response.startswith("```"):
-            text_response = text_response[3:]
-        if text_response.endswith("```"):
-            text_response = text_response[:-3]
-            
-        return text_response.strip()
     except Exception as e:
-        logger.error(f"Error calling Gemini API for Ghosting Insurance: {e}")
+        logger.error(f"Error calling Gemini API for Ghosting Insurance: {e}. Falling back to DeepSeek...")
+        try:
+            text_response = await _call_deepseek_fallback(prompt)
+        except Exception as fe:
+            logger.error(f"DeepSeek fallback failed for Ghosting Insurance: {fe}")
+            
+    if not text_response:
         return "<b>Analysis Failed</b>\nWe couldn't analyze the chat at this time. Please try again later."
+        
+    # Clean up possible markdown code blocks
+    if text_response.startswith("```html"):
+        text_response = text_response[7:]
+    if text_response.startswith("```"):
+        text_response = text_response[3:]
+    if text_response.endswith("```"):
+        text_response = text_response[:-3]
+        
+    return text_response.strip()
